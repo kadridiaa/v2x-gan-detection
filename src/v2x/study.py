@@ -1,0 +1,88 @@
+"""Étude : 1) détecteurs non supervisés, 2) augmentation par GAN conditionnel quand les attaques
+étiquetées sont rares, 3) robustesse à une attaque d'évasion et entraînement adverse.
+
+Découpage par véhicule (70 % apprentissage, 30 % test) : aucun véhicule n'est vu des deux côtés.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from sklearn.metrics import roc_auc_score
+
+from .features import windows
+from .models import (AutoencoderDetector, ConditionalWGAN, GANDetector, IForestDetector, RuleDetector,
+                     SupervisedDetector)
+from .simulate import ATTACKS, simulate
+
+
+def threshold_at_fpr(benign_scores: np.ndarray, fpr: float = 0.01) -> float:
+    return float(np.quantile(benign_scores, 1 - fpr))
+
+
+def recall_by_attack(scores, y, thr) -> dict:
+    return {a: float((scores[y == a] > thr).mean()) for a in ATTACKS if (y == a).any()}
+
+
+def run(seed: int = 0, n_rare: int = 4) -> dict:
+    df = simulate(seed=seed)
+    X, y, veh = windows(df)
+    rng = np.random.default_rng(seed)
+    # Découpage par véhicule, stratifié par type d'attaque du véhicule (tous les types dans le test).
+    vtype = pd.Series(y).groupby(veh).agg(lambda s: next((a for a in s if a != "aucune"), "aucune"))
+    test_v = np.concatenate([rng.choice(g.index, max(1, int(round(0.3 * len(g)))), replace=False)
+                             for _, g in vtype.groupby(vtype)])
+    te = np.isin(veh, test_v)
+    tr = ~te
+    benign_tr = X[tr & (y == "aucune")]
+    is_att = (y != "aucune").astype(int)
+
+    # Seuils calibrés à 1 % de faux positifs sur une partie du trafic honnête d'apprentissage.
+    cut = int(0.8 * len(benign_tr))
+    fit_b, cal_b = benign_tr[:cut], benign_tr[cut:]
+
+    # 1. Non supervisé
+    unsup = {}
+    for name, det in [("Règles de plausibilité", RuleDetector()), ("Isolation Forest", IForestDetector()),
+                      ("Autoencodeur", AutoencoderDetector()), ("GAN (critique)", GANDetector("gan")),
+                      ("WGAN-GP (critique)", GANDetector("wgan-gp"))]:
+        det.fit(fit_b)
+        s = det.score(X[te])
+        thr = threshold_at_fpr(det.score(cal_b))
+        unsup[name] = {"AUC": roc_auc_score(is_att[te], s), **recall_by_attack(s, y[te], thr)}
+    unsup = pd.DataFrame(unsup).T
+
+    # 2. Peu d'attaques étiquetées : n_rare fenêtres par type, avec ou sans augmentation par cGAN.
+    att_idx = {a: np.flatnonzero(tr & (y == a)) for a in ATTACKS}
+    rare = np.concatenate([rng.choice(i, min(n_rare, len(i)), replace=False) for i in att_idx.values() if len(i)])
+    Xr = np.concatenate([X[tr & (y == "aucune")], X[rare]])
+    yr = np.concatenate([np.zeros((tr & (y == "aucune")).sum()), np.ones(len(rare))])
+    cgan = ConditionalWGAN(len(ATTACKS)).fit(X[rare], np.array([ATTACKS.index(a) for a in y[rare]]))
+    synth = np.concatenate([cgan.sample(k, 300) for k, a in enumerate(ATTACKS) if len(att_idx[a])])
+    Xa, ya = np.concatenate([Xr, synth]), np.concatenate([yr, np.ones(len(synth))])
+    full_idx = np.flatnonzero(tr)
+
+    def sup_eval(model):
+        s = model.score(X[te])
+        thr = threshold_at_fpr(model.score(cal_b))
+        return {"AUC": roc_auc_score(is_att[te], s), **recall_by_attack(s, y[te], thr)}
+
+    aug = pd.DataFrame({
+        f"{n_rare} attaques réelles / type": sup_eval(SupervisedDetector().fit(Xr, yr)),
+        f"{n_rare} réelles + 300 générées (cGAN)": sup_eval(SupervisedDetector().fit(Xa, ya)),
+        "Toutes les attaques étiquetées (référence)": sup_eval(SupervisedDetector().fit(X[full_idx], is_att[full_idx])),
+    }).T
+
+    # 3. Robustesse : évasion PGD contre le détecteur supervisé, puis entraînement adverse.
+    eps = 0.5  # en espace log1p des incohérences : l'attaquant peut les réduire d'un facteur ~1,6
+    att_te = te & (y != "aucune")
+    rob = {}
+    for name, model in [("Détecteur standard", SupervisedDetector().fit(X[full_idx], is_att[full_idx])),
+                        ("Avec entraînement adverse", SupervisedDetector().fit(X[full_idx], is_att[full_idx],
+                                                                               adversarial_eps=eps))]:
+        thr = threshold_at_fpr(model.score(cal_b))
+        clean = float((model.score(X[att_te]) > thr).mean())
+        evaded = float((model.score(model.evade(X[att_te], eps)) > thr).mean())
+        rob[name] = {"Rappel (attaques normales)": clean, f"Rappel (attaques évasives, ε={eps})": evaded}
+    return {"non_supervise": unsup, "augmentation": aug, "robustesse": pd.DataFrame(rob).T,
+            "n_fenetres": len(X), "n_test": int(te.sum()), "data": (X, y, veh, te)}
