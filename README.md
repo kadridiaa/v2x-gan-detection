@@ -34,6 +34,8 @@ Le découpage se fait **par véhicule**, stratifié par type d'attaque. Les seui
 | GAN (critique) | 0,52 | 0 % | 0 % | 73 % | 28 % | 0 % | 0 % |
 | WGAN-GP (critique) | 0,60 | 3 % | 0 % | 99 % | 99 % | 1 % | 1 % |
 
+`python -m v2x` affiche aussi l'effectif et l'intervalle à 95 % (Wilson) de chaque rappel : par exemple 51 % [44 ; 58] pour les règles sur le faux freinage (194 fenêtres). Les fenêtres d'un même véhicule se ressemblent, donc l'incertitude réelle est plus large.
+
 **Le critique d'un GAN seul est un mauvais détecteur.** Il apprend à séparer données réelles et générées, pas à estimer une densité : son score n'a pas de raison d'être monotone avec l'« anormalité ». C'est pour cela que VehiGAN utilise un *ensemble* de nombreux WGAN, et c'est une piste d'amélioration ici. Aucun détecteur ne couvre toutes les attaques : les règles et l'autoencodeur se complètent.
 
 **2. Peu d'attaques étiquetées** : 4 exemples réels par type, avec ou sans 300 exemples générés par un WGAN-GP conditionnel, pour un détecteur supervisé (réseau de neurones) :

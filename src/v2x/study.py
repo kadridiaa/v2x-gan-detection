@@ -24,6 +24,30 @@ def recall_by_attack(scores, y, thr) -> dict:
     return {a: float((scores[y == a] > thr).mean()) for a in ATTACKS if (y == a).any()}
 
 
+def wilson_interval(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Intervalle de Wilson à 95 % d'une proportion k/n (reste valable près de 0 et de 1)."""
+    if n <= 0 or not 0 <= k <= n:
+        raise ValueError("il faut n > 0 et 0 <= k <= n")
+    p = k / n
+    centre = (p + z**2 / (2 * n)) / (1 + z**2 / n)
+    half = z * np.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / (1 + z**2 / n)
+    return max(0.0, float(centre - half)), min(1.0, float(centre + half))
+
+
+def recall_intervals(scores, y, thr) -> pd.DataFrame:
+    """Rappel par attaque avec effectif et intervalle à 95 %.
+
+    Les fenêtres d'un même véhicule se ressemblent : l'incertitude réelle est plus large que l'intervalle."""
+    rows = {}
+    for a in ATTACKS:
+        n = int((y == a).sum())
+        if n:
+            k = int((scores[y == a] > thr).sum())
+            low, high = wilson_interval(k, n)
+            rows[a] = {"n": n, "rappel": k / n, "bas": low, "haut": high}
+    return pd.DataFrame(rows).T
+
+
 def run(seed: int = 0, n_rare: int = 4) -> dict:
     df = simulate(seed=seed)
     X, y, veh = windows(df)
@@ -42,13 +66,14 @@ def run(seed: int = 0, n_rare: int = 4) -> dict:
     fit_b, cal_b = benign_tr[:cut], benign_tr[cut:]
 
     # 1. Non supervisé
-    unsup = {}
+    unsup, intervals = {}, {}
     for name, det in [("Règles de plausibilité", RuleDetector()), ("Isolation Forest", IForestDetector()),
                       ("Autoencodeur", AutoencoderDetector()), ("GAN (critique)", GANDetector("gan")),
                       ("WGAN-GP (critique)", GANDetector("wgan-gp"))]:
         det.fit(fit_b)
         s = det.score(X[te])
         thr = threshold_at_fpr(det.score(cal_b))
+        intervals[name] = recall_intervals(s, y[te], thr)
         unsup[name] = {"AUC": roc_auc_score(is_att[te], s), **recall_by_attack(s, y[te], thr)}
     unsup = pd.DataFrame(unsup).T
 
@@ -85,4 +110,5 @@ def run(seed: int = 0, n_rare: int = 4) -> dict:
         evaded = float((model.score(model.evade(X[att_te], eps)) > thr).mean())
         rob[name] = {"Rappel (attaques normales)": clean, f"Rappel (attaques évasives, ε={eps})": evaded}
     return {"non_supervise": unsup, "augmentation": aug, "robustesse": pd.DataFrame(rob).T,
+            "intervalles": pd.concat(intervals),
             "n_fenetres": len(X), "n_test": int(te.sum()), "data": (X, y, veh, te)}
