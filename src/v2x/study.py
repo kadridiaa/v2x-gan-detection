@@ -48,6 +48,16 @@ def recall_intervals(scores, y, thr) -> pd.DataFrame:
     return pd.DataFrame(rows).T
 
 
+def detection_delay(scores, is_attack, vehicle, thr) -> pd.Series:
+    """Nombre de fenêtres d'attaque reçues avant la première alerte, par véhicule attaquant.
+
+    Les fenêtres sont dans l'ordre du temps. 0 = alerte dès la première fenêtre ; NaN = jamais détecté."""
+    df = pd.DataFrame({"v": np.asarray(vehicle), "att": np.asarray(is_attack).astype(bool),
+                       "alert": np.asarray(scores) > thr})
+    df = df[df.att]
+    return df.groupby("v").alert.apply(lambda a: float(np.argmax(a.to_numpy())) if a.any() else np.nan).rename("delai")
+
+
 def run(seed: int = 0, n_rare: int = 4) -> dict:
     df = simulate(seed=seed)
     X, y, veh = windows(df)
@@ -66,7 +76,7 @@ def run(seed: int = 0, n_rare: int = 4) -> dict:
     fit_b, cal_b = benign_tr[:cut], benign_tr[cut:]
 
     # 1. Non supervisé
-    unsup, intervals = {}, {}
+    unsup, intervals, delays = {}, {}, {}
     for name, det in [("Règles de plausibilité", RuleDetector()), ("Isolation Forest", IForestDetector()),
                       ("Autoencodeur", AutoencoderDetector()), ("GAN (critique)", GANDetector("gan")),
                       ("WGAN-GP (critique)", GANDetector("wgan-gp"))]:
@@ -74,6 +84,8 @@ def run(seed: int = 0, n_rare: int = 4) -> dict:
         s = det.score(X[te])
         thr = threshold_at_fpr(det.score(cal_b))
         intervals[name] = recall_intervals(s, y[te], thr)
+        d = detection_delay(s, is_att[te], veh[te], thr)
+        delays[name] = {"véhicules attaquants": len(d), "détectés": int(d.notna().sum()), "délai médian": d.median()}
         unsup[name] = {"AUC": roc_auc_score(is_att[te], s), **recall_by_attack(s, y[te], thr)}
     unsup = pd.DataFrame(unsup).T
 
@@ -110,5 +122,5 @@ def run(seed: int = 0, n_rare: int = 4) -> dict:
         evaded = float((model.score(model.evade(X[att_te], eps)) > thr).mean())
         rob[name] = {"Rappel (attaques normales)": clean, f"Rappel (attaques évasives, ε={eps})": evaded}
     return {"non_supervise": unsup, "augmentation": aug, "robustesse": pd.DataFrame(rob).T,
-            "intervalles": pd.concat(intervals),
+            "intervalles": pd.concat(intervals), "delais": pd.DataFrame(delays).T,
             "n_fenetres": len(X), "n_test": int(te.sum()), "data": (X, y, veh, te)}

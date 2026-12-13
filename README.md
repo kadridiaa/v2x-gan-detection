@@ -36,6 +36,8 @@ Le découpage se fait **par véhicule**, stratifié par type d'attaque. Les seui
 
 `python -m v2x` affiche aussi l'effectif et l'intervalle à 95 % (Wilson) de chaque rappel : par exemple 51 % [44 ; 58] pour les règles sur le faux freinage (194 fenêtres). Les fenêtres d'un même véhicule se ressemblent, donc l'incertitude réelle est plus large.
 
+**Délai de détection** : sur les 6 véhicules attaquants du test, les règles de plausibilité donnent l'alerte dès la première fenêtre (délai médian nul), alors que l'Isolation Forest, pourtant meilleure en AUC, attend 8 fenêtres, soit environ 4 secondes. Avec 6 véhicules, c'est un ordre de grandeur et non une mesure précise.
+
 **Le critique d'un GAN seul est un mauvais détecteur.** Il apprend à séparer données réelles et générées, pas à estimer une densité : son score n'a pas de raison d'être monotone avec l'« anormalité ». C'est pour cela que VehiGAN utilise un *ensemble* de nombreux WGAN, et c'est une piste d'amélioration ici. Aucun détecteur ne couvre toutes les attaques : les règles et l'autoencodeur se complètent.
 
 **2. Peu d'attaques étiquetées** : 4 exemples réels par type, avec ou sans 300 exemples générés par un WGAN-GP conditionnel, pour un détecteur supervisé (réseau de neurones) :
