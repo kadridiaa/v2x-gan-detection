@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from v2x.simulate import ATTACKS
-from v2x.study import detection_delay, recall_intervals, wilson_interval
+from v2x.study import detection_delay, recall_at_fpr, recall_intervals, wilson_interval
 
 
 def test_wilson_matches_reference_value_and_stays_in_bounds():
@@ -38,3 +38,12 @@ def test_detection_delay_counts_attack_windows_before_first_alert():
     assert d[1] == 1  # l'alerte sur la fenêtre honnête ne compte pas
     assert np.isnan(d[2])  # jamais détecté
     assert 3 not in d.index  # véhicule honnête
+
+
+def test_accepting_more_false_alarms_increases_recall():
+    rng = np.random.default_rng(0)
+    y = np.array(["aucune"] * 5000 + [ATTACKS[0]] * 5000)
+    s = np.concatenate([rng.normal(0, 1, 5000), rng.normal(2, 1, 5000)])
+    r = recall_at_fpr(rng.normal(0, 1, 20000), s, y)
+    assert r.rappel.is_monotonic_increasing
+    assert r.loc[0.05, "faux positifs mesurés"] == pytest.approx(0.05, abs=0.015)

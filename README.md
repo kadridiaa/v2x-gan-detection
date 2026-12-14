@@ -38,6 +38,8 @@ Le découpage se fait **par véhicule**, stratifié par type d'attaque. Les seui
 
 **Délai de détection** : sur les 6 véhicules attaquants du test, les règles de plausibilité donnent l'alerte dès la première fenêtre (délai médian nul), alors que l'Isolation Forest, pourtant meilleure en AUC, attend 8 fenêtres, soit environ 4 secondes. Avec 6 véhicules, c'est un ordre de grandeur et non une mesure précise.
 
+**Fausses alarmes ou attaques manquées** (`study.recall_at_fpr`) : accepter 5 % de faux positifs au lieu de 1 % fait passer le rappel de l'Isolation Forest de 40 % à 66 %, alors que celui des règles ne gagne que 5 points (61 % à 66 %). Le taux mesuré sur le test s'écarte un peu du taux visé (2,4 % pour l'Isolation Forest réglée à 5 %) : le seuil est à vérifier sur du trafic récent.
+
 **Le critique d'un GAN seul est un mauvais détecteur.** Il apprend à séparer données réelles et générées, pas à estimer une densité : son score n'a pas de raison d'être monotone avec l'« anormalité ». C'est pour cela que VehiGAN utilise un *ensemble* de nombreux WGAN, et c'est une piste d'amélioration ici. Aucun détecteur ne couvre toutes les attaques : les règles et l'autoencodeur se complètent.
 
 **2. Peu d'attaques étiquetées** : 4 exemples réels par type, avec ou sans 300 exemples générés par un WGAN-GP conditionnel, pour un détecteur supervisé (réseau de neurones) :

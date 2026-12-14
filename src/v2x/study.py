@@ -58,6 +58,19 @@ def detection_delay(scores, is_attack, vehicle, thr) -> pd.Series:
     return df.groupby("v").alert.apply(lambda a: float(np.argmax(a.to_numpy())) if a.any() else np.nan).rename("delai")
 
 
+def recall_at_fpr(benign_cal, scores, y, fprs=(0.001, 0.01, 0.05)) -> pd.DataFrame:
+    """Compromis fausses alarmes / détection : seuil calibré pour chaque taux visé, puis mesuré sur le test.
+
+    Le taux réel de faux positifs est mesuré sur le trafic honnête de test : il peut s'écarter du taux visé."""
+    scores, y = np.asarray(scores), np.asarray(y)
+    att = y != "aucune"
+    rows = {}
+    for f in fprs:
+        thr = threshold_at_fpr(np.asarray(benign_cal), f)
+        rows[f] = {"faux positifs mesurés": float((scores[~att] > thr).mean()), "rappel": float((scores[att] > thr).mean())}
+    return pd.DataFrame(rows).T.rename_axis("taux visé")
+
+
 def run(seed: int = 0, n_rare: int = 4) -> dict:
     df = simulate(seed=seed)
     X, y, veh = windows(df)
@@ -76,7 +89,7 @@ def run(seed: int = 0, n_rare: int = 4) -> dict:
     fit_b, cal_b = benign_tr[:cut], benign_tr[cut:]
 
     # 1. Non supervisé
-    unsup, intervals, delays = {}, {}, {}
+    unsup, intervals, delays, tradeoff = {}, {}, {}, {}
     for name, det in [("Règles de plausibilité", RuleDetector()), ("Isolation Forest", IForestDetector()),
                       ("Autoencodeur", AutoencoderDetector()), ("GAN (critique)", GANDetector("gan")),
                       ("WGAN-GP (critique)", GANDetector("wgan-gp"))]:
@@ -84,6 +97,7 @@ def run(seed: int = 0, n_rare: int = 4) -> dict:
         s = det.score(X[te])
         thr = threshold_at_fpr(det.score(cal_b))
         intervals[name] = recall_intervals(s, y[te], thr)
+        tradeoff[name] = recall_at_fpr(det.score(cal_b), s, y[te])
         d = detection_delay(s, is_att[te], veh[te], thr)
         delays[name] = {"véhicules attaquants": len(d), "détectés": int(d.notna().sum()), "délai médian": d.median()}
         unsup[name] = {"AUC": roc_auc_score(is_att[te], s), **recall_by_attack(s, y[te], thr)}
@@ -122,5 +136,5 @@ def run(seed: int = 0, n_rare: int = 4) -> dict:
         evaded = float((model.score(model.evade(X[att_te], eps)) > thr).mean())
         rob[name] = {"Rappel (attaques normales)": clean, f"Rappel (attaques évasives, ε={eps})": evaded}
     return {"non_supervise": unsup, "augmentation": aug, "robustesse": pd.DataFrame(rob).T,
-            "intervalles": pd.concat(intervals), "delais": pd.DataFrame(delays).T,
+            "intervalles": pd.concat(intervals), "delais": pd.DataFrame(delays).T, "compromis": pd.concat(tradeoff),
             "n_fenetres": len(X), "n_test": int(te.sum()), "data": (X, y, veh, te)}
