@@ -58,6 +58,18 @@ def detection_delay(scores, is_attack, vehicle, thr) -> pd.Series:
     return df.groupby("v").alert.apply(lambda a: float(np.argmax(a.to_numpy())) if a.any() else np.nan).rename("delai")
 
 
+def k_of_m_alerts(scores, vehicle, thr, k: int = 2, m: int = 3) -> np.ndarray:
+    """Alerte seulement si au moins k des m dernières fenêtres d'un même véhicule dépassent le seuil.
+
+    Une fenêtre isolée au-dessus du seuil (bruit GPS, message perdu) ne déclenche plus rien :
+    on échange un peu de délai de détection contre moins de fausses alarmes."""
+    if not 1 <= k <= m:
+        raise ValueError("il faut 1 <= k <= m")
+    df = pd.DataFrame({"v": np.asarray(vehicle), "hit": (np.asarray(scores) > thr).astype(int)})
+    count = df.groupby("v").hit.transform(lambda h: h.rolling(m, min_periods=1).sum())
+    return (count >= k).to_numpy()
+
+
 def recall_at_fpr(benign_cal, scores, y, fprs=(0.001, 0.01, 0.05)) -> pd.DataFrame:
     """Compromis fausses alarmes / détection : seuil calibré pour chaque taux visé, puis mesuré sur le test.
 
