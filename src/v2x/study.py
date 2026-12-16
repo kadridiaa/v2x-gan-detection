@@ -70,6 +70,21 @@ def k_of_m_alerts(scores, vehicle, thr, k: int = 2, m: int = 3) -> np.ndarray:
     return (count >= k).to_numpy()
 
 
+def vehicle_alarm_rates(alerts, is_attack, vehicle) -> dict:
+    """Taux vus par l'opérateur, à l'échelle du véhicule plutôt que de la fenêtre.
+
+    - fausse_alarme : part des véhicules honnêtes ayant reçu au moins une alerte ;
+    - detection : part des véhicules attaquants ayant reçu au moins une alerte.
+    Un véhicule est attaquant s'il a au moins une fenêtre d'attaque."""
+    df = pd.DataFrame({"v": np.asarray(vehicle), "att": np.asarray(is_attack).astype(bool),
+                       "alert": np.asarray(alerts).astype(bool)})
+    per_v = df.groupby("v").agg(att=("att", "any"), alert=("alert", "any"))
+    honest, attackers = per_v[~per_v.att], per_v[per_v.att]
+    return {"fausse_alarme": float(honest.alert.mean()) if len(honest) else float("nan"),
+            "detection": float(attackers.alert.mean()) if len(attackers) else float("nan"),
+            "vehicules_honnetes": int(len(honest)), "vehicules_attaquants": int(len(attackers))}
+
+
 def recall_at_fpr(benign_cal, scores, y, fprs=(0.001, 0.01, 0.05)) -> pd.DataFrame:
     """Compromis fausses alarmes / détection : seuil calibré pour chaque taux visé, puis mesuré sur le test.
 
