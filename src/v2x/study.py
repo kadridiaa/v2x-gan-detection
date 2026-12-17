@@ -85,6 +85,27 @@ def vehicle_alarm_rates(alerts, is_attack, vehicle) -> dict:
             "vehicules_honnetes": int(len(honest)), "vehicules_attaquants": int(len(attackers))}
 
 
+def alert_precision(scores, y, thr, prevalence: float | None = None) -> float:
+    """Part des alertes qui sont de vraies attaques, au seuil `thr`.
+
+    Sans `prevalence`, c'est la précision mesurée sur le jeu de test. Avec
+    `prevalence` (part de fenêtres attaquées attendue sur la route, souvent bien
+    plus faible qu'en test), on la recalcule à partir du rappel et du taux de
+    fausses alarmes : TPR·π / (TPR·π + FPR·(1-π))."""
+    scores, y = np.asarray(scores), np.asarray(y)
+    attack = y != "aucune"
+    if not attack.any() or attack.all():
+        raise ValueError("il faut des fenêtres normales et des fenêtres attaquées")
+    alert = scores > thr
+    if prevalence is None:
+        return float(attack[alert].mean()) if alert.any() else float("nan")
+    if not 0 < prevalence < 1:
+        raise ValueError("prevalence doit être dans ]0, 1[")
+    tpr, fpr = alert[attack].mean(), alert[~attack].mean()
+    den = tpr * prevalence + fpr * (1 - prevalence)
+    return float(tpr * prevalence / den) if den > 0 else float("nan")
+
+
 def recall_at_fpr(benign_cal, scores, y, fprs=(0.001, 0.01, 0.05)) -> pd.DataFrame:
     """Compromis fausses alarmes / détection : seuil calibré pour chaque taux visé, puis mesuré sur le test.
 
