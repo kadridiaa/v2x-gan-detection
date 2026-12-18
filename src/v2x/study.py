@@ -85,6 +85,27 @@ def vehicle_alarm_rates(alerts, is_attack, vehicle) -> dict:
             "vehicules_honnetes": int(len(honest)), "vehicules_attaquants": int(len(attackers))}
 
 
+def detection_delay_seconds(alerts, is_attack, vehicle, t) -> pd.DataFrame:
+    """Délai de détection en secondes par véhicule attaquant : temps entre sa première
+    fenêtre d'attaque et la première alerte levée à partir de ce moment.
+
+    Variante de `detection_delay` (qui compte des fenêtres à partir des scores) : elle
+    prend des alertes déjà décidées, par exemple celles de `k_of_m_alerts`, et des
+    horodatages, ce qui donne un délai comparable entre réglages. Une ligne par véhicule attaquant (délai en
+    secondes, NaN s'il n'a jamais été signalé pendant ou après son attaque)."""
+    df = pd.DataFrame({"v": np.asarray(vehicle), "att": np.asarray(is_attack).astype(bool),
+                       "alert": np.asarray(alerts).astype(bool), "t": np.asarray(t, dtype=float)})
+    rows = []
+    for v, g in df.sort_values("t").groupby("v", sort=True):
+        if not g.att.any():
+            continue
+        start = g.t[g.att].iloc[0]
+        hits = g.t[g.alert & (g.t >= start)]
+        rows.append({"vehicule": v, "debut_attaque": start,
+                     "delai_s": float(hits.iloc[0] - start) if len(hits) else float("nan")})
+    return pd.DataFrame(rows, columns=["vehicule", "debut_attaque", "delai_s"])
+
+
 def alert_precision(scores, y, thr, prevalence: float | None = None) -> float:
     """Part des alertes qui sont de vraies attaques, au seuil `thr`.
 
