@@ -140,6 +140,22 @@ def recall_at_fpr(benign_cal, scores, y, fprs=(0.001, 0.01, 0.05)) -> pd.DataFra
     return pd.DataFrame(rows).T.rename_axis("taux visé")
 
 
+def low_fpr_auc(scores, y, max_fpr: float = 0.01) -> float:
+    """AUC partielle limitée aux taux de fausses alarmes <= `max_fpr`, standardisée
+    (correction de McClish, comme scikit-learn) : 0,5 = hasard, 1 = parfait.
+
+    Sur la route, seuls les seuils à très peu de fausses alarmes sont utilisables :
+    deux détecteurs à AUC globale égale peuvent être très différents dans cette zone.
+    Toute fenêtre non « aucune » compte comme attaque."""
+    if not 0 < max_fpr <= 1:
+        raise ValueError("max_fpr doit être dans ]0, 1]")
+    scores, y = np.asarray(scores, dtype=float), np.asarray(y)
+    attack = (y != "aucune").astype(int)
+    if attack.min() == attack.max():
+        raise ValueError("il faut des fenêtres normales et des fenêtres attaquées")
+    return float(roc_auc_score(attack, scores, max_fpr=max_fpr))
+
+
 def run(seed: int = 0, n_rare: int = 4) -> dict:
     df = simulate(seed=seed)
     X, y, veh = windows(df)
