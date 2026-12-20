@@ -240,3 +240,20 @@ def run(seed: int = 0, n_rare: int = 4) -> dict:
     return {"non_supervise": unsup, "augmentation": aug, "robustesse": pd.DataFrame(rob).T,
             "intervalles": pd.concat(intervals), "delais": pd.DataFrame(delays).T, "compromis": pd.concat(tradeoff),
             "n_fenetres": len(X), "n_test": int(te.sum()), "data": (X, y, veh, te)}
+
+
+def false_alarms_per_hour(scores, y, thr, window_s: float = 1.0, n_vehicles: int = 1) -> float:
+    """Fausses alarmes par heure de conduite honnête, au seuil `thr`.
+
+    Un taux de 1 % paraît faible, mais avec une fenêtre par seconde il donne 36 fausses
+    alarmes par heure et par véhicule : c'est ce chiffre qu'un opérateur subit. On le
+    calcule sur les fenêtres normales (`y == "aucune"`) de durée `window_s` secondes,
+    multiplié par le nombre de véhicules suivis."""
+    scores, y = np.asarray(scores, dtype=float), np.asarray(y)
+    if window_s <= 0 or n_vehicles < 1:
+        raise ValueError("window_s doit être positif et n_vehicles au moins 1")
+    benign = y == "aucune"
+    if not benign.any():
+        raise ValueError("il faut des fenêtres normales")
+    rate = float((scores[benign] > thr).mean())
+    return rate * 3600.0 / window_s * n_vehicles
