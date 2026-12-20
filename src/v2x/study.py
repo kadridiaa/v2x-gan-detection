@@ -20,6 +20,23 @@ def threshold_at_fpr(benign_scores: np.ndarray, fpr: float = 0.01) -> float:
     return float(np.quantile(benign_scores, 1 - fpr))
 
 
+def threshold_interval(benign_scores: np.ndarray, fpr: float = 0.01, n_boot: int = 500,
+                       alpha: float = 0.05, seed: int = 0) -> tuple[float, float]:
+    """Intervalle bootstrap du seuil d'alerte réglé sur `fpr` fausses alarmes.
+
+    Avec peu de messages bénins de calibration, le quantile extrême est instable :
+    l'intervalle dit si le seuil (et donc le taux réel de fausses alarmes) est fiable."""
+    b = np.asarray(benign_scores, dtype=float)
+    if not 0 < fpr < 1 or not 0 < alpha < 1:
+        raise ValueError("fpr et alpha doivent être dans ]0, 1[")
+    if len(b) < 2 or n_boot < 10:
+        raise ValueError("il faut au moins 2 scores bénins et 10 tirages")
+    rng = np.random.default_rng(seed)
+    thr = np.quantile(b[rng.integers(0, len(b), (n_boot, len(b)))], 1 - fpr, axis=1)
+    low, high = np.quantile(thr, [alpha / 2, 1 - alpha / 2])
+    return float(low), float(high)
+
+
 def recall_by_attack(scores, y, thr) -> dict:
     return {a: float((scores[y == a] > thr).mean()) for a in ATTACKS if (y == a).any()}
 
