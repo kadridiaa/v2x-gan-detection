@@ -81,7 +81,7 @@ src/v2x/
   simulate.py   Site, trajectoires, 6 attaques, perception de l'infrastructure
   features.py   Cohérence physique, écart à l'infrastructure, fenêtres de 1 s
   models.py     Règles, Isolation Forest, autoencodeur, GAN / WGAN-GP, cGAN, détecteur supervisé, PGD
-  study.py      Les trois expériences, découpage par véhicule ; métriques d'alerte (seuil à FPR fixé et son intervalle bootstrap, délais, précision, fausses alarmes par heure de conduite)
+  study.py      Les trois expériences, découpage par véhicule ; métriques d'alerte (seuil à FPR fixé et son intervalle bootstrap, délais, précision, fausses alarmes par heure de conduite, combinaison de détecteurs par p-valeurs empiriques)
 tests/          Cohérence de la simulation, formes, règles, cGAN, évasion
 ```
 

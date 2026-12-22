@@ -257,3 +257,29 @@ def false_alarms_per_hour(scores, y, thr, window_s: float = 1.0, n_vehicles: int
         raise ValueError("il faut des fenêtres normales")
     rate = float((scores[benign] > thr).mean())
     return rate * 3600.0 / window_s * n_vehicles
+
+
+def benign_tail_scores(benign_cal, scores) -> np.ndarray:
+    """Convertit un score brut en part des fenêtres normales de calibration qui ont un score
+    au moins aussi élevé (p-valeur empirique). 1 = banal, proche de 0 = jamais vu chez les
+    véhicules honnêtes. Rend comparables des détecteurs dont les scores n'ont pas la même
+    échelle (règles, erreur de reconstruction, critique de GAN)."""
+    cal = np.sort(np.asarray(benign_cal, dtype=float))
+    if cal.size == 0:
+        raise ValueError("il faut des scores normaux de calibration")
+    s = np.asarray(scores, dtype=float)
+    above = cal.size - np.searchsorted(cal, s, side="left")
+    return (above + 1) / (cal.size + 1)
+
+
+def ensemble_scores(benign_cals, score_lists) -> np.ndarray:
+    """Combine plusieurs détecteurs : chacun est ramené à sa p-valeur empirique sur les
+    fenêtres normales (`benign_tail_scores`), puis on garde la plus petite, corrigée par le
+    nombre de détecteurs (Bonferroni). Le résultat est un score d'anomalie (plus grand =
+    plus suspect) : -log10 de la p-valeur combinée, plafonnée à 1. Un seuil de 2 correspond
+    alors à un taux de fausses alarmes d'au plus environ 1 % sur les données de calibration."""
+    if len(benign_cals) != len(score_lists) or not score_lists:
+        raise ValueError("il faut autant de jeux de calibration que de détecteurs (au moins un)")
+    p = np.vstack([benign_tail_scores(c, s) for c, s in zip(benign_cals, score_lists)])
+    combined = np.minimum(1.0, p.min(axis=0) * len(score_lists))
+    return -np.log10(combined)
