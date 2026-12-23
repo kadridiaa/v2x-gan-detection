@@ -87,6 +87,31 @@ def k_of_m_alerts(scores, vehicle, thr, k: int = 2, m: int = 3) -> np.ndarray:
     return (count >= k).to_numpy()
 
 
+def cusum_alerts(scores, vehicle, ref: float, h: float) -> np.ndarray:
+    """Détection séquentielle CUSUM par véhicule : on cumule l'excès des scores au-dessus
+    d'un niveau de référence `ref` (S = max(0, S + score - ref)) et on alerte quand la somme
+    dépasse `h`, puis on repart de zéro.
+
+    Contrairement à un seuil fenêtre par fenêtre, une attaque discrète mais persistante
+    (scores un peu au-dessus de la normale pendant plusieurs fenêtres) finit par déclencher,
+    alors qu'un pic isolé reste sous `h`. Choisir `ref` vers le haut de la distribution des
+    scores honnêtes (par exemple leur quantile 90 %) et `h` selon le taux de fausses alarmes
+    accepté. Les fenêtres doivent être dans l'ordre du temps pour chaque véhicule."""
+    if h <= 0:
+        raise ValueError("h doit être strictement positif")
+    scores = np.asarray(scores, dtype=float)
+    vehicle = np.asarray(vehicle)
+    alerts = np.zeros(len(scores), dtype=bool)
+    state: dict = {}
+    for i, (v, x) in enumerate(zip(vehicle, scores)):
+        s = max(0.0, state.get(v, 0.0) + x - ref)
+        if s > h:
+            alerts[i] = True
+            s = 0.0
+        state[v] = s
+    return alerts
+
+
 def vehicle_alarm_rates(alerts, is_attack, vehicle) -> dict:
     """Taux vus par l'opérateur, à l'échelle du véhicule plutôt que de la fenêtre.
 
