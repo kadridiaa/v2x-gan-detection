@@ -112,6 +112,37 @@ def cusum_alerts(scores, vehicle, ref: float, h: float) -> np.ndarray:
     return alerts
 
 
+def hysteresis_alerts(scores, vehicle, high: float, low: float) -> np.ndarray:
+    """Alerte à hystérésis par véhicule : l'alerte s'allume quand le score dépasse `high`
+    et ne s'éteint que lorsqu'il repasse sous `low` (< `high`).
+
+    Avec un seul seuil, un score qui oscille autour de lui fait clignoter l'alerte
+    (allumée, éteinte, allumée...) et l'opérateur reçoit une rafale d'alertes pour une
+    seule attaque. Ici une attaque donne un seul épisode continu. Les fenêtres doivent
+    être dans l'ordre du temps pour chaque véhicule."""
+    if not low < high:
+        raise ValueError("il faut low < high")
+    scores = np.asarray(scores, dtype=float)
+    vehicle = np.asarray(vehicle)
+    alerts = np.zeros(len(scores), dtype=bool)
+    on: dict = {}
+    for i, (v, x) in enumerate(zip(vehicle, scores)):
+        state = on.get(v, False)
+        if state and x < low:
+            state = False
+        elif not state and x > high:
+            state = True
+        alerts[i] = on[v] = state
+    return alerts
+
+
+def alert_episodes(alerts, vehicle) -> int:
+    """Nombre d'épisodes d'alerte (passages de « éteinte » à « allumée ») sur tous les véhicules."""
+    df = pd.DataFrame({"v": np.asarray(vehicle), "a": np.asarray(alerts, dtype=bool)})
+    prev = df.groupby("v").a.shift(fill_value=False).astype(bool)
+    return int((df.a & ~prev).sum())
+
+
 def vehicle_alarm_rates(alerts, is_attack, vehicle) -> dict:
     """Taux vus par l'opérateur, à l'échelle du véhicule plutôt que de la fenêtre.
 
