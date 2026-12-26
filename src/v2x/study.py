@@ -339,3 +339,30 @@ def ensemble_scores(benign_cals, score_lists) -> np.ndarray:
     p = np.vstack([benign_tail_scores(c, s) for c, s in zip(benign_cals, score_lists)])
     combined = np.minimum(1.0, p.min(axis=0) * len(score_lists))
     return -np.log10(combined)
+
+
+def benign_drift(benign_ref, benign_new, fpr: float = 0.01, alpha: float = 0.01) -> dict:
+    """Le trafic normal a-t-il changé depuis le réglage du seuil ?
+
+    Le seuil est réglé sur `fpr` fausses alarmes avec les scores normaux de référence. Sur
+    une nouvelle période (autre ville, mise à jour des capteurs, météo), on mesure :
+    - le taux de fausses alarmes réellement obtenu avec l'ancien seuil ;
+    - un test de Kolmogorov-Smirnov entre les deux distributions de scores normaux ;
+    - le seuil qu'il faudrait pour revenir à `fpr`.
+    `derive` vaut True si le test KS rejette l'égalité au niveau `alpha` ET que le taux de
+    fausses alarmes a au moins doublé : on ne recalibre pas pour un écart sans conséquence."""
+    from scipy.stats import ks_2samp
+
+    ref = np.asarray(benign_ref, dtype=float)
+    new = np.asarray(benign_new, dtype=float)
+    if ref.size < 10 or new.size < 10:
+        raise ValueError("il faut au moins 10 scores normaux dans chaque période")
+    if not 0 < fpr < 1:
+        raise ValueError("fpr doit être entre 0 et 1")
+    thr = threshold_at_fpr(ref, fpr)
+    observed = float((new > thr).mean())
+    ks = ks_2samp(ref, new)
+    return {"seuil": thr, "fausses_alarmes_attendues": fpr, "fausses_alarmes_observees": observed,
+            "ks_stat": float(ks.statistic), "ks_pvalue": float(ks.pvalue),
+            "nouveau_seuil": threshold_at_fpr(new, fpr),
+            "derive": bool(ks.pvalue < alpha and observed >= 2 * fpr)}
