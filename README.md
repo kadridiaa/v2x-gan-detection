@@ -40,7 +40,7 @@ Le découpage se fait **par véhicule**, stratifié par type d'attaque. Les seui
 
 **Fausses alarmes ou attaques manquées** (`study.recall_at_fpr`) : accepter 5 % de faux positifs au lieu de 1 % fait passer le rappel de l'Isolation Forest de 40 % à 66 %, alors que celui des règles ne gagne que 5 points (61 % à 66 %). Le taux mesuré sur le test s'écarte un peu du taux visé (2,4 % pour l'Isolation Forest réglée à 5 %) : le seuil est à vérifier sur du trafic récent.
 
-**Le critique d'un GAN seul est un mauvais détecteur.** Il apprend à séparer données réelles et générées, pas à estimer une densité : son score n'a pas de raison d'être monotone avec l'« anormalité ». C'est pour cela que VehiGAN utilise un *ensemble* de nombreux WGAN, et c'est une piste d'amélioration ici. Aucun détecteur ne couvre toutes les attaques : les règles et l'autoencodeur se complètent.
+**Le critique d'un GAN seul est un mauvais détecteur.** Il apprend à séparer données réelles et générées, pas à estimer une densité : son score n'a pas de raison d'être monotone avec l'« anormalité ». C'est pour cela que VehiGAN utilise un *ensemble* de nombreux WGAN, et c'est une piste d'amélioration ici. Aucun détecteur ne couvre toutes les attaques : les règles et l'autoencodeur se complètent. Le test exact de McNemar (`study.mcnemar_detectors`, sur les 1 044 fenêtres d'attaque du test, chaque détecteur réglé à 1 % de faux positifs) le confirme : les règles détectent 61 % des fenêtres, l'autoencodeur 52 % et l'Isolation Forest 40 %, et chaque écart est significatif (p < 10⁻⁷). Les règles et l'autoencodeur ne sont pas d'accord sur 23 % des fenêtres (166 vues seulement par les règles, 77 seulement par l'autoencodeur) : ensemble, ils en couvrent 68 %.
 
 **2. Peu d'attaques étiquetées** : 4 exemples réels par type, avec ou sans 300 exemples générés par un WGAN-GP conditionnel, pour un détecteur supervisé (réseau de neurones) :
 
@@ -81,7 +81,7 @@ src/v2x/
   simulate.py   Site, trajectoires, 6 attaques, perception de l'infrastructure
   features.py   Cohérence physique, écart à l'infrastructure, fenêtres de 1 s
   models.py     Règles, Isolation Forest, autoencodeur, GAN / WGAN-GP, cGAN, détecteur supervisé, PGD
-  study.py      Les trois expériences, découpage par véhicule ; métriques d'alerte (seuil à FPR fixé et son intervalle bootstrap, délais, précision, fausses alarmes par heure de conduite, combinaison de détecteurs par p-valeurs empiriques, détection séquentielle CUSUM par véhicule pour les attaques discrètes mais persistantes, alertes à hystérésis pour qu'une attaque donne un seul épisode, surveillance de la dérive du trafic normal : test KS et fausses alarmes réelles avec l'ancien seuil)
+  study.py      Les trois expériences, découpage par véhicule ; métriques d'alerte (seuil à FPR fixé et son intervalle bootstrap, délais, précision, fausses alarmes par heure de conduite, combinaison de détecteurs par p-valeurs empiriques, détection séquentielle CUSUM par véhicule pour les attaques discrètes mais persistantes, alertes à hystérésis pour qu'une attaque donne un seul épisode, surveillance de la dérive du trafic normal : test KS et fausses alarmes réelles avec l'ancien seuil, test de McNemar pour comparer deux détecteurs sur les mêmes attaques)
 tests/          Cohérence de la simulation, formes, règles, cGAN, évasion
 ```
 

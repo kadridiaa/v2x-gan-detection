@@ -366,3 +366,25 @@ def benign_drift(benign_ref, benign_new, fpr: float = 0.01, alpha: float = 0.01)
             "ks_stat": float(ks.statistic), "ks_pvalue": float(ks.pvalue),
             "nouveau_seuil": threshold_at_fpr(new, fpr),
             "derive": bool(ks.pvalue < alpha and observed >= 2 * fpr)}
+
+
+def mcnemar_detectors(caught_a, caught_b) -> dict:
+    """Test exact de McNemar : deux détecteurs, réglés au même taux de faux positifs, ont-ils
+    vraiment un rappel différent sur les mêmes fenêtres d'attaque ?
+
+    Seules comptent les fenêtres où ils ne sont pas d'accord : `seul_a` (A détecte, B rate)
+    et `seul_b`. Sous l'hypothèse d'égalité, chaque désaccord penche d'un côté avec une
+    probabilité 1/2 : la p-valeur bilatérale vient de la loi binomiale. `complementarite`
+    est la part des attaques vues par un seul des deux : un ensemble n'a d'intérêt que si
+    elle est grande."""
+    from scipy.stats import binomtest
+
+    a, b = np.asarray(caught_a, bool), np.asarray(caught_b, bool)
+    if a.shape != b.shape or a.size == 0:
+        raise ValueError("il faut deux vecteurs non vides de même taille")
+    only_a, only_b = int((a & ~b).sum()), int((~a & b).sum())
+    n = only_a + only_b
+    p = 1.0 if n == 0 else binomtest(only_a, n, 0.5).pvalue
+    return {"seul_a": only_a, "seul_b": only_b, "les_deux": int((a & b).sum()),
+            "aucun": int((~a & ~b).sum()), "p_value": float(p), "complementarite": n / a.size,
+            "rappel_union": float((a | b).mean())}
