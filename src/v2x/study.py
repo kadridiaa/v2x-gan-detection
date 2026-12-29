@@ -388,3 +388,31 @@ def mcnemar_detectors(caught_a, caught_b) -> dict:
     return {"seul_a": only_a, "seul_b": only_b, "les_deux": int((a & b).sum()),
             "aucun": int((~a & ~b).sum()), "p_value": float(p), "complementarite": n / a.size,
             "rappel_union": float((a | b).mean())}
+
+
+def fdr_alerts(benign_cal, scores, alpha: float = 0.05) -> dict:
+    """Alertes avec contrôle du taux de fausses découvertes (procédure de Benjamini-Hochberg).
+
+    Un seuil à FPR fixé garantit la part de fenêtres normales qui sonnent, pas la part de
+    fausses alertes parmi celles qui sonnent : quand les attaques sont rares, la plupart des
+    alertes peuvent être fausses. Ici chaque fenêtre reçoit une p-valeur conforme
+    (1 + nombre de scores normaux de calibration au moins aussi élevés) / (n + 1), puis la
+    procédure de Benjamini-Hochberg garde le plus grand k tel que la k-ième plus petite
+    p-valeur soit au plus k·alpha/m. En moyenne, au plus `alpha` des alertes sont fausses
+    (fenêtres normales échangeables avec la calibration). Renvoie le masque des alertes,
+    leur nombre et la p-valeur limite retenue."""
+    if not 0 < alpha < 1:
+        raise ValueError("alpha doit être dans ]0, 1[")
+    cal = np.sort(np.asarray(benign_cal, dtype=float))
+    s = np.asarray(scores, dtype=float)
+    if cal.size == 0 or s.size == 0:
+        raise ValueError("il faut des scores de calibration et des scores à tester")
+    n, m = cal.size, s.size
+    p = (1 + n - np.searchsorted(cal, s, side="left")) / (n + 1)
+    order = np.argsort(p, kind="stable")
+    ok = np.flatnonzero(p[order] <= alpha * np.arange(1, m + 1) / m)
+    alerts = np.zeros(m, dtype=bool)
+    if ok.size:
+        alerts[order[: ok[-1] + 1]] = True
+    return {"alertes": alerts, "n_alertes": int(alerts.sum()),
+            "p_limite": float(p[order[ok[-1]]]) if ok.size else 0.0, "p_valeurs": p}
